@@ -1,914 +1,926 @@
-// frontend/src/App.jsx
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect } from "react";
 import axios from "axios";
 import {
-  FaCamera,
-  FaImages,
-  FaSave,
-  FaTools,
-  FaCarSide,
-  FaBook,
-  FaFilePdf,
-  FaSearch,
-  FaChevronDown,
-  FaCheckCircle,
-  FaTrashAlt,
-  FaEdit,
-  FaTimes,
-  FaObjectGroup,
-  FaCheck,
-  FaUser,
-  FaExternalLinkAlt,
-  FaBarcode,
-  FaCalendarAlt,
-  FaCogs,
-  FaBolt,
-} from "react-icons/fa";
+  Search,
+  Plus,
+  ArrowLeft,
+  Paperclip,
+  Send,
+  X,
+  CheckCheck,
+  StickyNote,
+  Bot,
+  MessageSquare,
+  Camera,
+  Image as ImageIcon,
+  MoreVertical,
+  User,
+  FolderOpen,
+  Edit2,
+  Trash2,
+  LogOut,
+} from "lucide-react";
 import "./App.css";
-
-// --- NEW: Masood Photo Import ---
-// Apni photo ka naam yahan likhein (masood.jpg ya masood.png)
-import profilePic from "./masood.jpg";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
 
-const CAR_CATEGORIES = [
-  "Wiring Diagrams",
-  "Engine Control (ECU)",
-  "Transmission / Gearbox",
-  "ABS & Brakes",
-  "Suspension & Steering",
-  "AC & Heating (HVAC)",
-  "Sensors & Switches",
-  "Fuel System",
-  "Ignition System",
-  "Body Control Module (BCM)",
-  "Lights & Indicators",
-  "Audio, Video & Navigation",
-  "Airbags (SRS)",
-  "Battery & Charging",
-  "Exhaust & Emission",
-  "Doors, Windows & Mirrors",
-  "Security & Immobilizer",
-  "Dashboard & Meter",
-  "Fuse Box Diagrams",
-  "Service Manual (Full)",
-  "Fault Codes (DTC)",
-  "Other",
+const AI_MODELS = [
+  { id: "chatgpt", name: "ChatGPT" },
+  { id: "gemini", name: "Gemini" },
+  { id: "deepseek", name: "DeepSeek" },
+  { id: "copilot", name: "Copilot" },
 ];
 
 function App() {
-  const [activeTab, setActiveTab] = useState("dashboard");
-  const [jobs, setJobs] = useState([]);
-  const [manuals, setManuals] = useState([]);
-  const [jobForm, setJobForm] = useState({
-    carModel: "",
-    numberPlate: "",
-    chassisNumber: "",
-    ownerName: "",
-    repairNotes: "",
-    totalCost: "",
-    paidAmount: "",
-  });
-  const [jobImage, setJobImage] = useState(null);
-  const [partsFiles, setPartsFiles] = useState([]);
-  const [previewUrl, setPreviewUrl] = useState(null);
-  const [partsPreviews, setPartsPreviews] = useState([]);
-  const [editingJobId, setEditingJobId] = useState(null);
-  const [manualForm, setManualForm] = useState({ title: "", category: "" });
-  const [pdfFile, setPdfFile] = useState(null);
-  const [editingManualId, setEditingManualId] = useState(null);
-  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
-  const [searchTerm, setSearchTerm] = useState("");
-  const dropdownRef = useRef(null);
-  const [isProcessing, setIsProcessing] = useState(false);
-  const [processStatus, setProcessStatus] = useState("idle");
-  const [overlayText, setOverlayText] = useState("");
-  const mergeInputRef = useRef(null);
-  const [mergeTargetId, setMergeTargetId] = useState(null);
-  const [pdfToOpen, setPdfToOpen] = useState(null);
+  const [activeTab, setActiveTab] = useState("home");
+
+  // Modals
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [showSectionModal, setShowSectionModal] = useState(false);
+  const [showLoginModal, setShowLoginModal] = useState(false);
+  const [showRegisterModal, setShowRegisterModal] = useState(false);
+
+  // Dropdowns (Menu) State
+  const [showSectionMenu, setShowSectionMenu] = useState(false);
+  const [activeContactMenu, setActiveContactMenu] = useState(null);
+
+  // Data States
+  const [newCarName, setNewCarName] = useState("");
+  const [newSectionName, setNewSectionName] = useState("");
+  const [noteContacts, setNoteContacts] = useState([]);
+  const [activeContact, setActiveContact] = useState(null);
+
+  // Sections (Folders)
+  const [carSections, setCarSections] = useState({});
+  const [activeSection, setActiveSection] = useState(null);
+
+  // Edit States
+  const [editSectionMode, setEditSectionMode] = useState(false);
+  const [isEditingCar, setIsEditingCar] = useState(false);
+  const [editingCarId, setEditingCarId] = useState(null);
+
+  const [noteMessages, setNoteMessages] = useState([]);
+  const [noteInput, setNoteInput] = useState("");
+  const [noteSearch, setNoteSearch] = useState("");
+
+  // Auth States
+  const [user, setUser] = useState(null);
+  const [authName, setAuthName] = useState("");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+
+  // AI State
+  const [selectedAi, setSelectedAi] = useState("chatgpt");
+  const [aiInput, setAiInput] = useState("");
+  const [aiMessages, setAiMessages] = useState([
+    {
+      role: "assistant",
+      content:
+        "Hello Masood! Main aapka AI mechanic hoon. Car mein kya fault aa raha hai?",
+    },
+  ]);
+  const [isAiTyping, setIsAiTyping] = useState(false);
 
   useEffect(() => {
-    fetchJobs();
-    fetchManuals();
-    const handleClickOutside = (e) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target))
-        setIsDropdownOpen(false);
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
+    if (activeTab === "notes") fetchNoteContacts();
+  }, [activeTab]);
 
-  const fetchJobs = async () => {
+  const fetchNoteContacts = async () => {
     try {
-      const res = await axios.get(`${API_URL}/api/jobs`);
-      setJobs(res.data);
+      const res = await axios.get(`${API_URL}/api/notes/contacts`);
+      setNoteContacts(res.data);
     } catch (err) {
       console.error(err);
     }
   };
-  const fetchManuals = async () => {
+
+  const fetchMessages = async (sectionId) => {
     try {
-      const res = await axios.get(`${API_URL}/api/manuals`);
-      setManuals(res.data);
+      const res = await axios.get(`${API_URL}/api/notes/messages/${sectionId}`);
+      setNoteMessages(res.data);
     } catch (err) {
       console.error(err);
     }
   };
-  const handleJobChange = (e) =>
-    setJobForm({ ...jobForm, [e.target.name]: e.target.value });
-  const handleJobImage = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      setJobImage(file);
-      setPreviewUrl(URL.createObjectURL(file));
-    }
-  };
-  const handlePartsImages = (e) => {
-    const files = Array.from(e.target.files);
-    if (files.length === 0) return;
-    setPartsFiles((prev) => [...prev, ...files]);
-    const newPreviews = files.map((file) => URL.createObjectURL(file));
-    setPartsPreviews((prev) => [...prev, ...newPreviews]);
-  };
-  const clearParts = () => {
-    setPartsFiles([]);
-    setPartsPreviews([]);
-  };
-  const startEditJob = (job) => {
-    setJobForm({
-      carModel: job.carModel,
-      numberPlate: job.numberPlate,
-      chassisNumber: job.chassisNumber || "",
-      ownerName: job.ownerName,
-      repairNotes: job.repairNotes,
-      totalCost: job.totalCost,
-      paidAmount: job.paidAmount,
-    });
-    setEditingJobId(job._id);
-    const imgSrc =
-      job.imagePath && job.imagePath.startsWith("http")
-        ? job.imagePath
-        : `${API_URL}/${job.imagePath}`;
-    setPreviewUrl(job.imagePath ? imgSrc : null);
-    setPartsFiles([]);
-    setPartsPreviews([]);
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  };
-  const cancelEdit = () => {
-    setJobForm({
-      carModel: "",
-      numberPlate: "",
-      chassisNumber: "",
-      ownerName: "",
-      repairNotes: "",
-      totalCost: "",
-      paidAmount: "",
-    });
-    setJobImage(null);
-    setPartsFiles([]);
-    setPreviewUrl(null);
-    setPartsPreviews([]);
-    setEditingJobId(null);
-  };
-  const submitJob = async (e) => {
+
+  // --- AUTHENTICATION ---
+  const handleRegister = async (e) => {
     e.preventDefault();
-    const successMsg = editingJobId ? "Record Updated!" : "Record Added!";
-    setOverlayText("Saving...");
-    setIsProcessing(true);
-    setProcessStatus("loading");
-    const data = new FormData();
-    for (const key in jobForm) data.append(key, jobForm[key]);
-    if (jobImage) data.append("carImage", jobImage);
-    for (let i = 0; i < partsFiles.length; i++) {
-      data.append("partsImages", partsFiles[i]);
-    }
     try {
-      if (editingJobId) {
-        await axios.put(`${API_URL}/api/jobs/${editingJobId}`, data);
-      } else {
-        await axios.post(`${API_URL}/api/jobs`, data);
-      }
-      setOverlayText(successMsg);
-      setProcessStatus("success");
-      cancelEdit();
-      fetchJobs();
-      setTimeout(() => {
-        setIsProcessing(false);
-        setProcessStatus("idle");
-      }, 1500);
+      alert(`Registration successful for ${authName}!`);
+      setShowRegisterModal(false);
+      setAuthName("");
+      setAuthEmail("");
+      setAuthPassword("");
+      setShowLoginModal(true);
     } catch (err) {
-      setOverlayText("Error Saving");
-      setProcessStatus("error");
-      setTimeout(() => {
-        setIsProcessing(false);
-        setProcessStatus("idle");
-      }, 1500);
+      alert("Registration Failed.");
     }
   };
-  const deleteJob = async (id) => {
-    if (window.confirm("Delete this job?")) {
-      try {
-        await axios.delete(`${API_URL}/api/jobs/${id}`);
-        fetchJobs();
-      } catch (err) {
-        alert("Error deleting");
-      }
-    }
-  };
-  const handleManualChange = (e) =>
-    setManualForm({ ...manualForm, [e.target.name]: e.target.value });
-  const handlePdfFile = (e) => setPdfFile(e.target.files[0]);
-  const selectCategory = (cat) => {
-    setManualForm({ ...manualForm, category: cat });
-    setSearchTerm(cat);
-    setIsDropdownOpen(false);
-  };
-  const startEditManual = (manual) => {
-    setManualForm({ title: manual.title, category: manual.category });
-    setEditingManualId(manual._id);
-    setSearchTerm(manual.category);
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  };
-  const cancelEditManual = () => {
-    setManualForm({ title: "", category: "" });
-    setPdfFile(null);
-    setSearchTerm("");
-    setEditingManualId(null);
-    document.getElementById("pdfInput").value = "";
-  };
-  const submitManual = async (e) => {
+
+  const handleLogin = async (e) => {
     e.preventDefault();
-    if (!manualForm.category) return alert("Select category");
-    setOverlayText("Processing...");
-    setIsProcessing(true);
-    setProcessStatus("loading");
-    const data = new FormData();
-    data.append("title", manualForm.title);
-    data.append("category", manualForm.category);
-    if (pdfFile) data.append("pdfFile", pdfFile);
     try {
-      if (editingManualId) {
-        await axios.put(`${API_URL}/api/manuals/${editingManualId}`, data);
+      setUser({ name: "Masood", email: authEmail });
+      setShowLoginModal(false);
+      setAuthEmail("");
+      setAuthPassword("");
+    } catch (err) {
+      alert("Login Failed.");
+    }
+  };
+
+  const handleLogout = () => {
+    setUser(null);
+  };
+
+  // --- CAR ACTIONS ---
+  const handleAddOrEditCar = async (e) => {
+    e.preventDefault();
+    if (!newCarName.trim()) return;
+
+    try {
+      if (isEditingCar) {
+        await axios.put(`${API_URL}/api/notes/contacts/${editingCarId}`, {
+          name: newCarName,
+        });
+        if (activeContact && activeContact._id === editingCarId) {
+          setActiveContact((prev) => ({ ...prev, name: newCarName }));
+        }
       } else {
-        await axios.post(`${API_URL}/api/manuals`, data);
+        await axios.post(`${API_URL}/api/notes/contacts`, { name: newCarName });
       }
-      setOverlayText("Manual Saved!");
-      setProcessStatus("success");
-      cancelEditManual();
-      fetchManuals();
-      setTimeout(() => {
-        setIsProcessing(false);
-        setProcessStatus("idle");
-      }, 1500);
+
+      setNewCarName("");
+      setShowAddModal(false);
+      setIsEditingCar(false);
+      setEditingCarId(null);
+      fetchNoteContacts();
     } catch (err) {
-      setOverlayText("Error");
-      setProcessStatus("error");
-      setTimeout(() => {
-        setIsProcessing(false);
-        setProcessStatus("idle");
-      }, 1500);
+      alert("Error saving car");
     }
   };
-  const deleteManual = async (id, e) => {
-    e.stopPropagation();
-    if (window.confirm("Delete this manual?")) {
+
+  const openEditCarModal = (contact) => {
+    setNewCarName(contact.name);
+    setIsEditingCar(true);
+    setEditingCarId(contact._id);
+    setActiveContactMenu(null);
+    setShowAddModal(true);
+  };
+
+  const handleDeleteCar = async (id) => {
+    if (
+      window.confirm(
+        "Are you sure you want to delete this car? All records will be removed.",
+      )
+    ) {
       try {
-        await axios.delete(`${API_URL}/api/manuals/${id}`);
-        fetchManuals();
+        await axios.delete(`${API_URL}/api/notes/contacts/${id}`);
+        if (activeContact && activeContact._id === id) {
+          setActiveContact(null);
+          setActiveSection(null);
+        }
+        setActiveContactMenu(null);
+        fetchNoteContacts();
       } catch (err) {
-        alert("Error deleting");
+        console.error(err);
       }
     }
   };
-  const getFileUrl = (path) =>
-    path && path.startsWith("http") ? path : `${API_URL}/${path}`;
-  const handleCardClick = (filePath) => {
-    setPdfToOpen(getFileUrl(filePath));
+
+  // --- SECTION ACTIONS ---
+  const handleAddSection = (e) => {
+    e.preventDefault();
+    if (!newSectionName.trim() || !activeContact) return;
+
+    if (editSectionMode) {
+      setCarSections((prev) => {
+        const updatedSections = prev[activeContact._id].map((sec) =>
+          sec.id === activeSection.id ? { ...sec, name: newSectionName } : sec,
+        );
+        return { ...prev, [activeContact._id]: updatedSections };
+      });
+      setActiveSection((prev) => ({ ...prev, name: newSectionName }));
+      setEditSectionMode(false);
+    } else {
+      const newSec = {
+        id: Date.now().toString(),
+        name: newSectionName,
+        date: new Date().toLocaleDateString(),
+      };
+      setCarSections((prev) => ({
+        ...prev,
+        [activeContact._id]: [...(prev[activeContact._id] || []), newSec],
+      }));
+    }
+
+    setNewSectionName("");
+    setShowSectionModal(false);
   };
-  const confirmOpenPdf = () => {
-    if (pdfToOpen) {
-      window.open(pdfToOpen, "_blank");
-      setPdfToOpen(null);
+
+  const handleDeleteSection = () => {
+    if (
+      window.confirm(
+        "Are you sure you want to delete this section? All messages inside will be lost.",
+      )
+    ) {
+      setCarSections((prev) => {
+        const updatedSections = prev[activeContact._id].filter(
+          (sec) => sec.id !== activeSection.id,
+        );
+        return { ...prev, [activeContact._id]: updatedSections };
+      });
+      setActiveSection(null);
+      setShowSectionMenu(false);
     }
   };
-  const cancelOpenPdf = () => {
-    setPdfToOpen(null);
+
+  const openEditSectionModal = () => {
+    setNewSectionName(activeSection.name);
+    setEditSectionMode(true);
+    setShowSectionMenu(false);
+    setShowSectionModal(true);
   };
-  const triggerMerge = (id, e) => {
-    e.stopPropagation();
-    setMergeTargetId(id);
-    mergeInputRef.current.click();
-  };
-  const handleMergeFileSelect = async (e) => {
-    const file = e.target.files[0];
-    if (!file || !mergeTargetId) return;
-    setOverlayText("Merging...");
-    setIsProcessing(true);
-    setProcessStatus("loading");
-    const data = new FormData();
-    data.append("pdfFile", file);
+
+  // --- MESSAGE ACTIONS ---
+  const handleSendMessage = async () => {
+    if (!activeSection || !noteInput.trim()) return;
     try {
-      await axios.post(`${API_URL}/api/manuals/${mergeTargetId}/merge`, data);
-      setOverlayText("Merged!");
-      setProcessStatus("success");
-      fetchManuals();
-      setTimeout(() => {
-        setIsProcessing(false);
-        setProcessStatus("idle");
-      }, 1500);
+      await axios.post(`${API_URL}/api/notes/messages/${activeSection.id}`, {
+        type: "text",
+        content: noteInput,
+      });
+      setNoteInput("");
+      fetchMessages(activeSection.id);
     } catch (err) {
-      setOverlayText("Merge Failed");
-      setProcessStatus("error");
-      setTimeout(() => {
-        setIsProcessing(false);
-        setProcessStatus("idle");
-      }, 2000);
+      console.error(err);
     }
-    e.target.value = "";
-    setMergeTargetId(null);
   };
-  const filteredCategories = CAR_CATEGORIES.filter((c) =>
-    c.toLowerCase().includes(searchTerm.toLowerCase()),
-  );
+
+  const handleDeleteMessage = async (msgId) => {
+    if (window.confirm("Delete this message?")) {
+      try {
+        await axios.delete(`${API_URL}/api/notes/messages/${msgId}`);
+        fetchMessages(activeSection.id);
+      } catch (error) {
+        console.error(error);
+      }
+    }
+  };
+
+  // --- AI ACTIONS (DETAILED RESPONSE LOGIC) ---
+  const handleAiSend = () => {
+    if (!aiInput.trim()) return;
+    const newUserMsg = { role: "user", content: aiInput };
+    setAiMessages((prev) => [...prev, newUserMsg]);
+    setAiInput("");
+    setIsAiTyping(true);
+
+    setTimeout(() => {
+      const detailedResponse = `Yahan aapke sawal "${newUserMsg.content}" ka detailed analysis hai:
+
+🛠️ 1. Initial Diagnosis (Shuruaati Jaanch):
+• Sabse pehle battery voltage check karein. Multimeter se verify karein ki engine off hone par 12.6V aur engine start hone par 13.7V se 14.7V aa raha hai ya nahi.
+• Battery terminals aur ground cables (Earth wire) ko clean aur tight karein.
+
+🔌 2. Wiring & Fuse Box Check:
+• Under-hood aur Cabin dono fuse boxes mein related fuses ko multimeter ki continuity par set karke check karein.
+• Kisi bhi jale hue wire, melted connector, ya loose pin ko physically inspect karein.
+
+💻 3. OBD2 Scanning & Data Logging:
+• OBD2 Scanner connect karein aur Live Data check karein. 
+• Agar koi communication error (U-codes) ya sensor error (P-codes) hai, toh uski freeze-frame details note kar lein.
+
+⚙️ 4. Recommended Solution (Kaise theek karein):
+• Agar specific sensor ka error hai, toh uske 3-wire socket (5V Reference, Ground, Signal) ko back-probe karke voltage check karein.
+• Relays ko nikal kar check karein ki click sound aa rahi hai ya nahi.
+
+Agar fault abhi bhi theek na ho, toh mujhe exact OBD Code aur car ka Model/Year batayein, taaki main aapko exact wiring diagram guide kar saku.`;
+
+      setAiMessages((prev) => [
+        ...prev,
+        {
+          role: "assistant",
+          content: detailedResponse,
+        },
+      ]);
+      setIsAiTyping(false);
+    }, 2000);
+  };
+
+  const closeAllMenus = () => {
+    setShowSectionMenu(false);
+    setActiveContactMenu(null);
+  };
 
   return (
-    <div className="app-wrapper">
-      {isProcessing && (
-        <div className="overlay-backdrop">
-          <div className="loader-box">
-            {processStatus === "loading" && (
-              <>
-                <div className="spinner-circle"></div>
-                <p>{overlayText}</p>
-              </>
-            )}
-            {processStatus === "success" && (
-              <>
-                <div className="icon-animate success">
-                  <FaCheck />
-                </div>
-                <p>{overlayText}</p>
-              </>
-            )}
-            {processStatus === "error" && (
-              <>
-                <div className="icon-animate error">
-                  <FaTimes />
-                </div>
-                <p>{overlayText}</p>
-              </>
-            )}
-          </div>
-        </div>
-      )}
-      {pdfToOpen && (
-        <div className="overlay-backdrop" onClick={cancelOpenPdf}>
-          <div className="confirm-box" onClick={(e) => e.stopPropagation()}>
-            <div className="confirm-icon">
-              <FaFilePdf />
-            </div>
-            <h3>Open PDF?</h3>
-            <p>View or Edit this manual?</p>
-            <div className="confirm-actions">
-              <button className="modal-btn cancel" onClick={cancelOpenPdf}>
-                Cancel
-              </button>
-              <button className="modal-btn open" onClick={confirmOpenPdf}>
-                <FaExternalLinkAlt /> Open PDF
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* --- NAVBAR WITH PHOTO --- */}
-      <nav className="navbar">
-        <div className="nav-content">
-          <div className="brand">
-            {/* Photo Added Here */}
-            <img src={profilePic} alt="Masood" className="profile-pic-header" />
-            <div>
-              <h1>Masood Log</h1>
-              <span>Pro Auto Electrician Dashboard</span>
-            </div>
-          </div>
-          <div className="nav-menu">
-            <button
-              className={`nav-btn ${activeTab === "dashboard" ? "active" : ""}`}
-              onClick={() => setActiveTab("dashboard")}
-            >
-              <FaCarSide /> Cars
-            </button>
-            <button
-              className={`nav-btn ${activeTab === "manuals" ? "active" : ""}`}
-              onClick={() => setActiveTab("manuals")}
-            >
-              <FaBook /> Manuals
-            </button>
-          </div>
-        </div>
-      </nav>
-
-      <div className="container">
-        {activeTab === "dashboard" && (
-          <div className="grid-layout">
-            <section className="form-card">
-              <div className="card-header">
-                <h2>{editingJobId ? "Edit Job" : "Add New"}</h2>
-                <p>Vehicle details</p>
+    <div className="app-main-container" onClick={closeAllMenus}>
+      {/* 1. HOME SCREEN */}
+      {activeTab === "home" && (
+        <div className="game-home-view">
+          <div className="home-top-nav">
+            {user ? (
+              <div className="user-profile-nav">
+                <span className="welcome-text">Hi, {user.name}</span>
+                <button className="auth-btn login-btn" onClick={handleLogout}>
+                  <LogOut size={16} /> Logout
+                </button>
               </div>
-              <form onSubmit={submitJob}>
-                <div className="input-group">
-                  <div className="field">
-                    <label>Car Model</label>
-                    <input
-                      type="text"
-                      name="carModel"
-                      value={jobForm.carModel}
-                      onChange={handleJobChange}
-                      required
-                      className="input-std"
-                    />
-                  </div>
-                  <div className="field">
-                    <label>Plate Number</label>
-                    <input
-                      type="text"
-                      name="numberPlate"
-                      value={jobForm.numberPlate}
-                      onChange={handleJobChange}
-                      required
-                      className="input-std"
-                    />
-                  </div>
-                </div>
-                <div className="input-group">
-                  <div className="field">
-                    <label>Chassis Number (Opt)</label>
-                    <input
-                      type="text"
-                      name="chassisNumber"
-                      value={jobForm.chassisNumber}
-                      onChange={handleJobChange}
-                      className="input-std"
-                      placeholder="VIN..."
-                    />
-                  </div>
-                  <div className="field">
-                    <label>Owner Name</label>
-                    <input
-                      type="text"
-                      name="ownerName"
-                      value={jobForm.ownerName}
-                      onChange={handleJobChange}
-                      className="input-std"
-                    />
-                  </div>
-                </div>
-                <div className="input-group">
-                  <div className="field">
-                    <label>Total Bill (AED)</label>
-                    <input
-                      type="number"
-                      name="totalCost"
-                      value={jobForm.totalCost}
-                      onChange={handleJobChange}
-                      required
-                      className="input-std"
-                    />
-                  </div>
-                  <div className="field">
-                    <label>Paid Amount (AED)</label>
-                    <input
-                      type="number"
-                      name="paidAmount"
-                      value={jobForm.paidAmount}
-                      onChange={handleJobChange}
-                      required
-                      className="input-std"
-                    />
-                  </div>
-                </div>
-                <textarea
-                  name="repairNotes"
-                  value={jobForm.repairNotes}
-                  onChange={handleJobChange}
-                  required
-                  rows="3"
-                  className="input-std"
-                  placeholder="Details..."
-                ></textarea>
-                <div className="photo-buttons">
-                  <label className="btn btn-camera">
-                    <FaCamera /> Main Photo
-                    <input
-                      type="file"
-                      onChange={handleJobImage}
-                      accept="image/*"
-                      capture="environment"
-                      hidden
-                    />
-                  </label>
-                  <label className="btn btn-gallery">
-                    <FaImages /> Gallery
-                    <input
-                      type="file"
-                      onChange={handleJobImage}
-                      accept="image/*"
-                      hidden
-                    />
-                  </label>
-                </div>
-                {previewUrl && (
-                  <div className="preview-area">
-                    <img src={previewUrl} alt="Preview" />
-                  </div>
-                )}
-                <div
-                  style={{
-                    marginTop: "25px",
-                    borderTop: "1px solid #e2e8f0",
-                    paddingTop: "15px",
-                  }}
+            ) : (
+              <>
+                <button
+                  className="auth-btn login-btn"
+                  onClick={() => setShowLoginModal(true)}
                 >
-                  <label
-                    style={{
-                      fontWeight: "700",
-                      color: "#374151",
-                      fontSize: "0.9rem",
-                      display: "block",
-                      marginBottom: "10px",
-                    }}
-                  >
-                    <FaCogs /> Spare Parts Photos (Optional)
-                  </label>
-                  <div className="photo-buttons photo-buttons-compact">
-                    <label
-                      className="btn btn-camera btn-small"
-                      style={{ background: "#059669" }}
-                    >
-                      <FaCamera /> Add Photo
-                      <input
-                        type="file"
-                        onChange={handlePartsImages}
-                        accept="image/*"
-                        capture="environment"
-                        hidden
-                      />
-                    </label>
-                    <label
-                      className="btn btn-gallery btn-small"
-                      style={{ background: "#2563eb" }}
-                    >
-                      <FaImages /> Select Multiple
-                      <input
-                        type="file"
-                        onChange={handlePartsImages}
-                        accept="image/*"
-                        multiple
-                        hidden
-                      />
-                    </label>
-                  </div>
-                  {partsPreviews.length > 0 && (
-                    <div className="parts-preview-grid">
-                      {partsPreviews.map((src, i) => (
-                        <div key={i} className="part-thumb">
-                          <img src={src} alt="Part" />
-                        </div>
-                      ))}
-                      <button
-                        type="button"
-                        onClick={clearParts}
-                        style={{
-                          background: "none",
-                          border: "1px solid #ef4444",
-                          color: "#ef4444",
-                          borderRadius: "6px",
-                          cursor: "pointer",
-                          padding: "0 10px",
-                          fontSize: "0.75rem",
-                          height: "30px",
-                          alignSelf: "center",
-                        }}
-                      >
-                        Clear
-                      </button>
-                    </div>
-                  )}
-                </div>
-                <div className="form-actions" style={{ marginTop: "25px" }}>
-                  <button
-                    type="submit"
-                    className={`submit-btn ${editingJobId ? "btn-update" : ""}`}
-                  >
-                    {editingJobId ? (
-                      <>
-                        <FaSave /> Update
-                      </>
-                    ) : (
-                      <>
-                        <FaSave /> Save
-                      </>
-                    )}
-                  </button>
-                  {editingJobId && (
-                    <button
-                      type="button"
-                      onClick={cancelEdit}
-                      className="btn-cancel"
-                    >
-                      <FaTimes /> Cancel
-                    </button>
-                  )}
-                </div>
-              </form>
-            </section>
-            <section className="list-section">
-              <div className="section-header">
-                <h2>Recent Cars</h2>
-                <span className="count-badge">{jobs.length}</span>
-              </div>
-              <div className="jobs-scroll">
-                {jobs.map((job) => {
-                  const bal = job.totalCost - job.paidAmount;
-                  return (
-                    <div key={job._id} className="job-card-large">
-                      <div className="job-card-header">
-                        <div className="job-id-date">
-                          <span className="large-id-badge">
-                            #{job.jobId || "N/A"}
-                          </span>
-                          <span className="job-date">
-                            <FaCalendarAlt />{" "}
-                            {new Date(job.date).toLocaleDateString()}
-                          </span>
-                        </div>
-                        <span
-                          className={`large-status-badge ${bal <= 0 ? "paid" : "due"}`}
-                        >
-                          {bal <= 0 ? "PAID" : `DUE: ${bal}`}
-                        </span>
-                      </div>
-                      <div className="job-main-info">
-                        <h3 className="large-model-text">{job.carModel}</h3>
-                        <div className="plate-vin-wrapper">
-                          <span className="plate-box">{job.numberPlate}</span>
-                          {job.chassisNumber && (
-                            <span className="vin-text">
-                              <FaBarcode /> {job.chassisNumber}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      {job.imagePath && (
-                        <div className="large-image-container">
-                          <img src={getFileUrl(job.imagePath)} alt="Vehicle" />
-                        </div>
-                      )}
-                      {job.partsImages && job.partsImages.length > 0 && (
-                        <div className="card-parts-gallery">
-                          <span className="parts-label">
-                            <FaCogs /> Spare Parts:
-                          </span>
-                          <div className="parts-scroll">
-                            {job.partsImages.map((path, idx) => (
-                              <img
-                                key={idx}
-                                src={getFileUrl(path)}
-                                alt="Part"
-                                className="card-part-thumb"
-                                onClick={() =>
-                                  window.open(getFileUrl(path), "_blank")
-                                }
-                              />
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                      <div className="job-details-grid">
-                        <div className="detail-box">
-                          <span className="detail-label">Owner</span>
-                          <span className="detail-value">
-                            <FaUser /> {job.ownerName}
-                          </span>
-                        </div>
-                        <div className="detail-box">
-                          <span className="detail-label">Total</span>
-                          <span className="detail-value">{job.totalCost}</span>
-                        </div>
-                        <div className="detail-box">
-                          <span className="detail-label">Balance</span>
-                          <span
-                            className="detail-value"
-                            style={{ color: bal > 0 ? "#ef4444" : "#10b981" }}
-                          >
-                            {bal <= 0 ? "0" : bal}
-                          </span>
-                        </div>
-                      </div>
-                      <div className="large-notes-box">
-                        <span className="detail-label">Repair Notes:</span>
-                        <p>{job.repairNotes}</p>
-                      </div>
-                      <div className="job-card-footer">
-                        <button
-                          className="footer-btn edit"
-                          onClick={() => startEditJob(job)}
-                        >
-                          <FaEdit /> Edit
-                        </button>
-                        <button
-                          className="footer-btn delete"
-                          onClick={() => deleteJob(job._id)}
-                        >
-                          <FaTrashAlt /> Delete
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
+                  <User size={16} /> Login
+                </button>
+                <button
+                  className="auth-btn register-btn"
+                  onClick={() => setShowRegisterModal(true)}
+                >
+                  Register
+                </button>
+              </>
+            )}
           </div>
-        )}
-        {activeTab === "manuals" && (
-          /* Manuals section (Code same as before, condensed for brevity) */
-          <div className="grid-layout">
-            <section className="form-card" style={{ height: "fit-content" }}>
-              <div className="card-header">
-                <h2>{editingManualId ? "Edit Manual" : "Upload Manual"}</h2>
-                <p>Save Wiring & PDF</p>
+
+          <div className="game-buttons-layout">
+            <div
+              className="neon-circle-btn blue"
+              onClick={() => setActiveTab("notes")}
+            >
+              <div className="circle-bg">
+                <StickyNote size={50} color="#141539" />
+                <span>CAR NOTES</span>
               </div>
-              <form onSubmit={submitManual}>
-                <div className="field">
-                  <label>Title</label>
+            </div>
+            <div
+              className="neon-circle-btn green"
+              onClick={() => setActiveTab("ai")}
+            >
+              <div className="circle-bg">
+                <Bot size={50} color="#141539" />
+                <span>AI MECHANIC</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 2. CAR NOTES */}
+      {activeTab === "notes" && (
+        <div className="whatsapp-full-screen">
+          {/* LEFT SIDEBAR (CAR LIST) */}
+          <div className={`wa-sidebar ${activeContact ? "hide-mobile" : ""}`}>
+            <header className="wa-sidebar-header">
+              <div className="wa-user-bar">
+                <button
+                  className="action-back-btn"
+                  onClick={() => setActiveTab("home")}
+                >
+                  <ArrowLeft size={16} /> Back
+                </button>
+                <div className="wa-header-icons">
+                  <Plus
+                    className="wa-icon"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setIsEditingCar(false);
+                      setNewCarName("");
+                      setShowAddModal(true);
+                    }}
+                    title="Add Car"
+                  />
+                  <MoreVertical className="wa-icon" />
+                </div>
+              </div>
+              <div className="wa-search-bar">
+                <div className="wa-search-input-box">
+                  <Search size={18} />
                   <input
                     type="text"
-                    name="title"
-                    value={manualForm.title}
-                    onChange={handleManualChange}
-                    required
-                    className="input-std"
+                    placeholder="Search customer..."
+                    value={noteSearch}
+                    onChange={(e) => setNoteSearch(e.target.value)}
                   />
                 </div>
-                <div className="field" ref={dropdownRef}>
-                  <label>Category</label>
-                  <div className="search-dropdown-container">
-                    <div className="search-input-wrapper">
-                      <FaSearch className="search-icon" />
-                      <input
-                        type="text"
-                        placeholder="Search..."
-                        value={searchTerm}
-                        onChange={(e) => {
-                          setSearchTerm(e.target.value);
-                          setIsDropdownOpen(true);
-                        }}
-                        onFocus={() => setIsDropdownOpen(true)}
-                        className="input-std search-input"
-                      />
-                      <FaChevronDown
-                        className="chevron-icon"
-                        onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-                      />
-                    </div>
-                    {isDropdownOpen && (
-                      <div className="dropdown-list">
-                        {filteredCategories.length ? (
-                          filteredCategories.map((c, i) => (
-                            <div
-                              key={i}
-                              className="dropdown-item"
-                              onClick={() => selectCategory(c)}
-                            >
-                              {c}
-                            </div>
-                          ))
-                        ) : (
-                          <div className="dropdown-item no-result">
-                            No category
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-                <div className="field">
-                  <label>PDF File {editingManualId && "(Optional)"}</label>
-                  <label className="file-drop-area">
-                    {pdfFile ? (
-                      <div style={{ color: "#2563eb", textAlign: "center" }}>
-                        <FaCheckCircle size={30} />
-                        <p>✅ {pdfFile.name}</p>
-                      </div>
-                    ) : (
-                      <div style={{ color: "#666", textAlign: "center" }}>
-                        <FaFilePdf size={30} color="#e74c3c" />
-                        <p>
-                          {editingManualId
-                            ? "Change PDF (Optional)"
-                            : "Select PDF"}
-                        </p>
-                      </div>
-                    )}
-                    <input
-                      id="pdfInput"
-                      type="file"
-                      onChange={handlePdfFile}
-                      accept="application/pdf"
-                      hidden
-                      required={!editingManualId}
-                    />
-                  </label>
-                </div>
-                <div className="form-actions">
-                  <button
-                    type="submit"
-                    className={`submit-btn ${editingManualId ? "btn-update" : ""}`}
-                    style={!editingManualId ? { background: "#e74c3c" } : {}}
-                  >
-                    {editingManualId ? (
-                      <>
-                        <FaSave /> Update Manual
-                      </>
-                    ) : (
-                      <>
-                        <FaSave /> Upload PDF
-                      </>
-                    )}
-                  </button>
-                  {editingManualId && (
-                    <button
-                      type="button"
-                      onClick={cancelEditManual}
-                      className="btn-cancel"
-                    >
-                      <FaTimes /> Cancel
-                    </button>
-                  )}
-                </div>
-              </form>
-              <input
-                type="file"
-                ref={mergeInputRef}
-                onChange={handleMergeFileSelect}
-                accept="application/pdf"
-                style={{ display: "none" }}
-              />
-            </section>
-            <section className="list-section">
-              <div className="section-header">
-                <h2>Saved Manuals</h2>
-                <span className="count-badge">{manuals.length}</span>
               </div>
-              <div className="jobs-scroll">
-                {manuals.map((m) => (
+            </header>
+            <div className="wa-chat-list">
+              {noteContacts
+                .filter((c) =>
+                  c.name.toLowerCase().includes(noteSearch.toLowerCase()),
+                )
+                .map((contact) => (
                   <div
-                    key={m._id}
-                    className="job-card pdf-card clickable-card"
-                    onClick={() => handleCardClick(m.filePath)}
+                    key={contact._id}
+                    // Yahan menu-open class add ki hai overlapping rokne ke liye
+                    className={`wa-contact-tile ${activeContact?._id === contact._id ? "active" : ""} ${activeContactMenu === contact._id ? "menu-open" : ""}`}
+                    onClick={() => {
+                      setActiveContact(contact);
+                      setActiveSection(null);
+                    }}
                   >
-                    <div className="pdf-info-group">
-                      <div className="pdf-icon">
-                        <FaFilePdf size={30} color="#e74c3c" />
-                      </div>
-                      <div className="pdf-info">
-                        <h3>{m.title}</h3>
-                        <span className="badge-category">{m.category}</span>
-                      </div>
+                    <div className="wa-tile-avatar">
+                      {contact.name.charAt(0).toUpperCase()}
                     </div>
-                    <div className="action-buttons">
+                    <div className="wa-tile-content">
+                      <div className="wa-tile-top">
+                        <span>{contact.name}</span>
+                      </div>
+                      <p className="wa-tile-preview">Tap to view sections</p>
+                    </div>
+
+                    <div className="contact-actions-wrapper">
                       <button
-                        className="icon-btn edit-btn"
+                        className={`contact-menu-btn ${activeContactMenu === contact._id ? "active" : ""}`}
                         onClick={(e) => {
                           e.stopPropagation();
-                          startEditManual(m);
+                          setActiveContactMenu(
+                            activeContactMenu === contact._id
+                              ? null
+                              : contact._id,
+                          );
                         }}
                       >
-                        <FaEdit /> <span>Edit</span>
+                        <MoreVertical size={20} />
                       </button>
-                      <button
-                        className="icon-btn merge-btn"
-                        onClick={(e) => triggerMerge(m._id, e)}
-                      >
-                        <FaObjectGroup /> <span>Merge</span>
-                      </button>
-                      <button
-                        className="icon-btn delete-btn"
-                        onClick={(e) => deleteManual(m._id, e)}
-                      >
-                        <FaTrashAlt /> <span>Delete</span>
-                      </button>
+
+                      {activeContactMenu === contact._id && (
+                        <div
+                          className="dropdown-menu contact-dropdown"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div
+                            className="menu-item"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openEditCarModal(contact);
+                            }}
+                          >
+                            <Edit2 size={16} /> Edit Car
+                          </div>
+                          <div
+                            className="menu-item delete"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDeleteCar(contact._id);
+                            }}
+                          >
+                            <Trash2 size={16} /> Delete Car
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 ))}
-              </div>
-            </section>
+            </div>
           </div>
-        )}
-      </div>
+
+          {/* RIGHT SIDE AREA */}
+          <div
+            className={`wa-chat-window ${!activeContact ? "hide-mobile" : ""}`}
+          >
+            {!activeContact ? (
+              <div className="wa-empty-chat">
+                <MessageSquare
+                  size={60}
+                  color="#00a884"
+                  style={{ marginBottom: "15px" }}
+                />
+                <h2>WhatsApp Clone</h2>
+                <p>
+                  Select a customer car from the left to view or add sections.
+                </p>
+              </div>
+            ) : !activeSection ? (
+              // SECTION LIST VIEW
+              <div className="sections-view-container">
+                <header className="wa-chat-header">
+                  <ArrowLeft
+                    className="wa-icon wa-mobile-back"
+                    onClick={() => setActiveContact(null)}
+                  />
+                  <div className="wa-chat-avatar">
+                    {activeContact.name.charAt(0).toUpperCase()}
+                  </div>
+                  <div className="wa-chat-user-info">
+                    <h3>{activeContact.name}</h3>
+                    <span>Select a section or create a new one</span>
+                  </div>
+                  <button
+                    className="action-back-btn"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setNewSectionName("");
+                      setEditSectionMode(false);
+                      setShowSectionModal(true);
+                    }}
+                    style={{
+                      background: "#00a884",
+                      color: "white",
+                      border: "none",
+                    }}
+                  >
+                    <Plus size={16} /> Add Section
+                  </button>
+                </header>
+
+                <div className="sections-grid-area">
+                  {carSections[activeContact._id] &&
+                  carSections[activeContact._id].length > 0 ? (
+                    <div className="sections-grid">
+                      {carSections[activeContact._id].map((section) => (
+                        <div
+                          key={section.id}
+                          className="folder-card"
+                          onClick={() => {
+                            setActiveSection(section);
+                            fetchMessages(section.id);
+                          }}
+                        >
+                          <FolderOpen size={40} color="#00a884" />
+                          <h4>{section.name}</h4>
+                          <span>{section.date}</span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="empty-sections-message">
+                      <FolderOpen size={50} color="#d1d7db" />
+                      <h3>No sections yet</h3>
+                      <p>Click "Add Section" to create a new chat record.</p>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : (
+              // ACTUAL CHAT WINDOW
+              <div className="chat-view-container">
+                <header className="wa-chat-header">
+                  <ArrowLeft
+                    className="wa-icon"
+                    onClick={() => setActiveSection(null)}
+                  />
+                  <div
+                    className="wa-chat-avatar"
+                    style={{ borderRadius: "8px" }}
+                  >
+                    <FolderOpen size={20} />
+                  </div>
+                  <div className="wa-chat-user-info">
+                    <h3>{activeSection.name}</h3>
+                    <span>{activeContact.name}</span>
+                  </div>
+                  <Search className="wa-icon" />
+
+                  <div className="menu-container">
+                    <MoreVertical
+                      className="wa-icon"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setShowSectionMenu(!showSectionMenu);
+                      }}
+                    />
+                    {showSectionMenu && (
+                      <div
+                        className="dropdown-menu section-dropdown"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div
+                          className="menu-item"
+                          onClick={openEditSectionModal}
+                        >
+                          <Edit2 size={16} /> Edit Section
+                        </div>
+                        <div
+                          className="menu-item delete"
+                          onClick={handleDeleteSection}
+                        >
+                          <Trash2 size={16} /> Delete Section
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </header>
+
+                <div className="wa-chat-bg-area">
+                  {noteMessages.map((msg) => (
+                    <div key={msg._id} className="wa-msg-bubble sent group">
+                      <p style={{ whiteSpace: "pre-wrap", lineHeight: "1.4" }}>
+                        {msg.content}
+                      </p>
+                      <div className="wa-msg-time">
+                        {new Date(msg.timestamp).toLocaleTimeString([], {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                        <CheckCheck size={14} className="wa-check" />
+                      </div>
+                      <div
+                        className="msg-actions"
+                        onClick={() => handleDeleteMessage(msg._id)}
+                      >
+                        <Trash2 size={14} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <footer className="wa-chat-footer">
+                  <Paperclip className="wa-icon" />
+                  <Camera className="wa-icon" />
+                  <div className="wa-chat-input-wrapper">
+                    <input
+                      type="text"
+                      placeholder="Type a note in this section..."
+                      value={noteInput}
+                      onChange={(e) => setNoteInput(e.target.value)}
+                      onKeyDown={(e) =>
+                        e.key === "Enter" && handleSendMessage()
+                      }
+                    />
+                  </div>
+                  <button className="wa-send-btn" onClick={handleSendMessage}>
+                    <Send size={20} />
+                  </button>
+                </footer>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 3. IN-APP AI MECHANIC */}
+      {activeTab === "ai" && (
+        <div className="ai-full-screen">
+          <header className="wa-chat-header ai-header">
+            <button
+              className="action-back-btn"
+              onClick={() => setActiveTab("home")}
+              style={{ marginRight: "15px" }}
+            >
+              <ArrowLeft size={16} /> Back
+            </button>
+            <div
+              className="wa-chat-avatar"
+              style={{ background: "#00a884", color: "white" }}
+            >
+              <Bot size={24} />
+            </div>
+            <div className="wa-chat-user-info" style={{ flex: 1 }}>
+              <h3>AI Mechanic</h3>
+              <span style={{ color: "#00a884" }}>Online</span>
+            </div>
+
+            <select
+              className="ai-model-selector"
+              value={selectedAi}
+              onChange={(e) => setSelectedAi(e.target.value)}
+            >
+              {AI_MODELS.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+            <MoreVertical className="wa-icon" />
+          </header>
+
+          <div className="wa-chat-bg-area ai-chat-bg">
+            {aiMessages.map((m, i) => (
+              <div
+                key={i}
+                className={`wa-msg-bubble ${m.role === "assistant" ? "received" : "sent"}`}
+              >
+                {m.role === "assistant" && (
+                  <span className="ai-name-tag">
+                    {AI_MODELS.find((x) => x.id === selectedAi)?.name}
+                  </span>
+                )}
+                <p style={{ whiteSpace: "pre-wrap", lineHeight: "1.5" }}>
+                  {m.content}
+                </p>
+                <div className="wa-msg-time">
+                  {new Date().toLocaleTimeString([], {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </div>
+              </div>
+            ))}
+            {isAiTyping && (
+              <div className="wa-msg-bubble received typing-indicator">
+                <span>AI is typing...</span>
+              </div>
+            )}
+          </div>
+
+          <footer className="wa-chat-footer ai-chat-footer">
+            <Paperclip className="wa-icon" />
+            <Camera
+              className="wa-icon"
+              onClick={() => alert("Upload photo feature coming soon!")}
+            />
+            <ImageIcon
+              className="wa-icon"
+              onClick={() => alert("Gallery feature coming soon!")}
+            />
+            <div className="wa-chat-input-wrapper">
+              <input
+                type="text"
+                placeholder="Describe fault or wiring issue..."
+                value={aiInput}
+                onChange={(e) => setAiInput(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && handleAiSend()}
+              />
+            </div>
+            <button className="wa-send-btn" onClick={handleAiSend}>
+              <Send size={20} />
+            </button>
+          </footer>
+        </div>
+      )}
+
+      {/* MODALS */}
+      {showAddModal && (
+        <div className="wa-modal-overlay">
+          <div className="wa-modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="wa-modal-header">
+              <h3>{isEditingCar ? "Edit Car" : "Add New Car"}</h3>
+              <X
+                onClick={() => setShowAddModal(false)}
+                style={{ cursor: "pointer" }}
+              />
+            </div>
+            <form onSubmit={handleAddOrEditCar} className="wa-modal-body">
+              <input
+                type="text"
+                placeholder="Car Model & Plate No."
+                autoFocus
+                value={newCarName}
+                onChange={(e) => setNewCarName(e.target.value)}
+              />
+              <div className="wa-modal-footer">
+                <button
+                  type="button"
+                  onClick={() => setShowAddModal(false)}
+                  className="wa-btn-cancel"
+                >
+                  CANCEL
+                </button>
+                <button type="submit" className="wa-btn-ok">
+                  {isEditingCar ? "SAVE" : "OK"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {showSectionModal && (
+        <div className="wa-modal-overlay">
+          <div className="wa-modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="wa-modal-header">
+              <h3>{editSectionMode ? "Edit Section" : "Add New Section"}</h3>
+              <X
+                onClick={() => {
+                  setShowSectionModal(false);
+                  setEditSectionMode(false);
+                }}
+                style={{ cursor: "pointer" }}
+              />
+            </div>
+            <form onSubmit={handleAddSection} className="wa-modal-body">
+              <input
+                type="text"
+                placeholder="Section Name (e.g. AC Repair)"
+                autoFocus
+                value={newSectionName}
+                onChange={(e) => setNewSectionName(e.target.value)}
+              />
+              <div className="wa-modal-footer">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowSectionModal(false);
+                    setEditSectionMode(false);
+                  }}
+                  className="wa-btn-cancel"
+                >
+                  CANCEL
+                </button>
+                <button type="submit" className="wa-btn-ok">
+                  {editSectionMode ? "SAVE" : "CREATE"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* LOGIN / REGISTER MODALS */}
+      {showLoginModal && (
+        <div className="wa-modal-overlay">
+          <div className="wa-modal-card">
+            <div className="wa-modal-header" style={{ background: "#141539" }}>
+              <h3>Login</h3>
+              <X
+                onClick={() => setShowLoginModal(false)}
+                style={{ cursor: "pointer" }}
+              />
+            </div>
+            <form onSubmit={handleLogin} className="wa-modal-body auth-form">
+              <input
+                type="email"
+                placeholder="Email Address"
+                required
+                value={authEmail}
+                onChange={(e) => setAuthEmail(e.target.value)}
+              />
+              <input
+                type="password"
+                placeholder="Password"
+                required
+                value={authPassword}
+                onChange={(e) => setAuthPassword(e.target.value)}
+              />
+              <div className="wa-modal-footer">
+                <button
+                  type="button"
+                  onClick={() => setShowLoginModal(false)}
+                  className="wa-btn-cancel"
+                >
+                  CANCEL
+                </button>
+                <button
+                  type="submit"
+                  className="wa-btn-ok"
+                  style={{ color: "#00d2ff" }}
+                >
+                  LOGIN
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {showRegisterModal && (
+        <div className="wa-modal-overlay">
+          <div className="wa-modal-card">
+            <div
+              className="wa-modal-header"
+              style={{ background: "#00d2ff", color: "#141539" }}
+            >
+              <h3>Register</h3>
+              <X
+                onClick={() => setShowRegisterModal(false)}
+                style={{ cursor: "pointer" }}
+              />
+            </div>
+            <form onSubmit={handleRegister} className="wa-modal-body auth-form">
+              <input
+                type="text"
+                placeholder="Full Name"
+                required
+                value={authName}
+                onChange={(e) => setAuthName(e.target.value)}
+              />
+              <input
+                type="email"
+                placeholder="Email Address"
+                required
+                value={authEmail}
+                onChange={(e) => setAuthEmail(e.target.value)}
+              />
+              <input
+                type="password"
+                placeholder="Password"
+                required
+                value={authPassword}
+                onChange={(e) => setAuthPassword(e.target.value)}
+              />
+              <div className="wa-modal-footer">
+                <button
+                  type="button"
+                  onClick={() => setShowRegisterModal(false)}
+                  className="wa-btn-cancel"
+                >
+                  CANCEL
+                </button>
+                <button
+                  type="submit"
+                  className="wa-btn-ok"
+                  style={{ color: "#00d2ff" }}
+                >
+                  REGISTER
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

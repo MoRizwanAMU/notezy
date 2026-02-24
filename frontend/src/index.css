@@ -66,3 +66,59 @@ button:focus-visible {
     background-color: #f9f9f9;
   }
 }
+
+/* Sidebar Icons */
+.wa-icon { color: #54656f; cursor: pointer; padding: 8px; }
+
+/* AI Specific Bubbles */
+.wa-msg-bubble.received {
+  align-self: flex-start;
+  background: white;
+  border-top-left-radius: 0;
+}
+
+.ai-full-screen {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: #efeae2;
+}
+
+/* Footer Icons spacing */
+.wa-chat-footer {
+  padding: 10px 16px;
+  background: #f0f2f5;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.wa-chat-input-wrapper {
+  flex: 1;
+  background: white;
+  border-radius: 8px;
+  padding: 9px 12px;
+}
+
+.wa-chat-input-wrapper input {
+  width: 100%;
+  border: none;
+  outline: none;
+  font-size: 0.95rem;
+}
+
+.wa-send-btn {
+  background: #00a884;
+  color: white;
+  border: none;
+  width: 45px;
+  height: 45px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+/* Modal Fix */
+.wa-btn-ok { color: #00a884; font-weight: bold; }

@@ -1,4 +1,3 @@
-// backend/server.js
 require("dotenv").config();
 const express = require("express");
 const mongoose = require("mongoose");
@@ -8,97 +7,104 @@ const cloudinary = require("cloudinary").v2;
 const { CloudinaryStorage } = require("multer-storage-cloudinary");
 
 const app = express();
-const PORT = process.env.PORT || 5000;
 
+// --- MIDDLEWARE ---
 app.use(cors());
 app.use(express.json());
 
-// --- 1. MONGODB CONNECTION ---
-mongoose
-  .connect(process.env.MONGO_URI || "mongodb://127.0.0.1:27017/mechanicLog")
-  .then(() => console.log("✅ MongoDB Connected"))
-  .catch((err) => console.log("❌ DB Error:", err));
+// --- MONGODB CONNECTION ---
+// Vercel par MONGO_URI environment variable hona chahiye (Atlas wala link)
+const mongoURI = process.env.MONGO_URI;
 
-// --- 2. CLOUDINARY CONFIG ---
+if (!mongoURI) {
+  console.error("❌ MONGO_URI is missing in environment variables!");
+}
+
+mongoose
+  .connect(mongoURI)
+  .then(() => console.log("✅ MongoDB Connected"))
+  .catch((err) => console.log("❌ DB Error:", err.message));
+
+// --- CLOUDINARY CONFIG ---
 cloudinary.config({
   cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
   api_key: process.env.CLOUDINARY_API_KEY,
   api_secret: process.env.CLOUDINARY_API_SECRET,
 });
 
-// --- 3. MULTER STORAGE (Universal for Images, Videos, PDFs) ---
+// --- STORAGE CONFIG ---
 const storage = new CloudinaryStorage({
   cloudinary: cloudinary,
-  params: async (req, file) => {
-    return {
-      folder: "mechanic_notes_files",
-      resource_type: "auto",
-      allowed_formats: ["jpg", "png", "jpeg", "pdf", "mp4", "mov", "avi"],
-    };
+  params: {
+    folder: "mechanic_notes",
+    resource_type: "auto",
+    allowed_formats: ["jpg", "png", "jpeg", "pdf", "mp4", "mov"],
   },
 });
 const upload = multer({ storage: storage });
 
-// --- 4. DATABASE SCHEMAS (Only Notes) ---
+// --- SCHEMAS ---
+const NoteContact = mongoose.model(
+  "NoteContact",
+  new mongoose.Schema({
+    name: String,
+    lastMessage: { type: String, default: "New chat started" },
+    timestamp: { type: Date, default: Date.now },
+  }),
+);
 
-// Note Contacts (List of Cars)
-const NoteContactSchema = new mongoose.Schema({
-  name: String, // Car Name or Customer Name
-  lastMessage: String,
-  timestamp: { type: Date, default: Date.now },
-});
-const NoteContact = mongoose.model("NoteContact", NoteContactSchema);
+const NoteMessage = mongoose.model(
+  "NoteMessage",
+  new mongoose.Schema({
+    contactId: mongoose.Schema.Types.ObjectId,
+    type: {
+      type: String,
+      enum: ["text", "image", "video", "pdf"],
+      default: "text",
+    },
+    content: String,
+    fileName: String,
+    timestamp: { type: Date, default: Date.now },
+  }),
+);
 
-// Note Messages (Chat History)
-const NoteMessageSchema = new mongoose.Schema({
-  contactId: mongoose.Schema.Types.ObjectId,
-  type: { type: String, enum: ["text", "image", "video", "pdf"] },
-  content: String, // Text message or File URL
-  fileName: String, // Only for PDFs/Files
-  timestamp: { type: Date, default: Date.now },
-});
-const NoteMessage = mongoose.model("NoteMessage", NoteMessageSchema);
+// --- ROUTES ---
 
-// --- 5. API ROUTES (Notes Only) ---
+app.get("/", (req, res) => res.send("Notezy Backend is Live on Vercel! 🚀"));
 
-app.get("/", (req, res) => res.send("Masood Log (Notes Only) Running! 🚀"));
-
-// 1. Get Contact List
+// Get All Cars
 app.get("/api/notes/contacts", async (req, res) => {
   try {
     const contacts = await NoteContact.find().sort({ timestamp: -1 });
     res.json(contacts);
   } catch (err) {
-    res.status(500).json(err);
+    res.status(500).json({ error: err.message });
   }
 });
 
-// 2. Add New Contact (New Car Chat)
+// Add New Car
 app.post("/api/notes/contacts", async (req, res) => {
   try {
-    const newContact = new NoteContact({
-      name: req.body.name,
-      lastMessage: "Tap to start notes",
-    });
+    const newContact = new NoteContact({ name: req.body.name });
     await newContact.save();
     res.json(newContact);
   } catch (err) {
-    res.status(500).json(err);
+    res.status(500).json({ error: err.message });
   }
 });
 
-// 3. Delete Contact & Messages
+// Delete Car
 app.delete("/api/notes/contacts/:id", async (req, res) => {
   try {
     await NoteContact.findByIdAndDelete(req.params.id);
     await NoteMessage.deleteMany({ contactId: req.params.id });
     res.json({ success: true });
   } catch (err) {
-    res.status(500).json(err);
+    res.status(500).json({ error: err.message });
   }
 });
 
-// 4. Rename Contact
+// Rename Car
 app.put("/api/notes/contacts/:id", async (req, res) => {
   try {
     const updated = await NoteContact.findByIdAndUpdate(
@@ -108,11 +114,11 @@ app.put("/api/notes/contacts/:id", async (req, res) => {
     );
     res.json(updated);
   } catch (err) {
-    res.status(500).json(err);
+    res.status(500).json({ error: err.message });
   }
 });
 
-// 5. Get Chat Messages
+// Get Messages
 app.get("/api/notes/messages/:contactId", async (req, res) => {
   try {
     const messages = await NoteMessage.find({
@@ -120,37 +126,27 @@ app.get("/api/notes/messages/:contactId", async (req, res) => {
     }).sort({ timestamp: 1 });
     res.json(messages);
   } catch (err) {
-    res.status(500).json(err);
+    res.status(500).json({ error: err.message });
   }
 });
 
-// 6. Send Message (Handles Text, Image, Video, PDF)
+// Send Message
 app.post(
   "/api/notes/messages/:contactId",
   upload.single("file"),
   async (req, res) => {
     try {
       const { type, content } = req.body;
-      let finalContent = content;
-      let fileName = "";
-
-      if (req.file) {
-        finalContent = req.file.path;
-        fileName = req.file.originalname;
-      }
-
       const newMessage = new NoteMessage({
         contactId: req.params.contactId,
-        type: type,
-        content: finalContent,
-        fileName: fileName,
+        type: type || (req.file ? "image" : "text"),
+        content: req.file ? req.file.path : content,
+        fileName: req.file ? req.file.originalname : "",
       });
-
       await newMessage.save();
 
-      let previewText = type === "text" ? content : `📷 Sent a ${type}`;
       await NoteContact.findByIdAndUpdate(req.params.contactId, {
-        lastMessage: previewText,
+        lastMessage: type === "text" ? content : `Sent a ${type}`,
         timestamp: Date.now(),
       });
 
@@ -161,30 +157,22 @@ app.post(
   },
 );
 
-// 7. Delete Single Message
+// Delete Single Message
 app.delete("/api/notes/messages/:id", async (req, res) => {
   try {
     await NoteMessage.findByIdAndDelete(req.params.id);
     res.json({ success: true });
   } catch (err) {
-    res.status(500).json(err);
+    res.status(500).json({ error: err.message });
   }
 });
 
-// 8. Clear All Chat
-app.delete("/api/notes/clear/:contactId", async (req, res) => {
-  try {
-    await NoteMessage.deleteMany({ contactId: req.params.contactId });
-    await NoteContact.findByIdAndUpdate(req.params.contactId, {
-      lastMessage: "Chat cleared",
-    });
-    res.json({ success: true });
-  } catch (err) {
-    res.status(500).json(err);
-  }
-});
+// --- EXPORT FOR VERCEL ---
+// Vercel serverless functions ke liye listen() ki jagah export zaroori hai
+module.exports = app;
 
-// --- START SERVER ---
-app.listen(PORT, () => {
-  console.log(`Server running on http://localhost:${PORT}`);
-});
+// Local testing ke liye (Optional)
+if (process.env.NODE_ENV !== "production") {
+  const PORT = process.env.PORT || 5000;
+  app.listen(PORT, () => console.log(`Local server on port ${PORT}`));
+}
